@@ -1,0 +1,22 @@
+nvidia-riva-client==2.17.0
+pyaudio
+requests
+zmq
+
+# ──────────────────────────────────────────────────────────
+# System dependencies (install before pip):
+#
+#   sudo apt install -y python3.8-dev portaudio19-dev
+#
+# GObject introspection (gi) for gstreamer.py:
+#   echo "/usr/lib/python3/dist-packages" >> .venv/lib/python3.8/site-packages/system-gi.pth
+#
+# GStreamer plugins needed by the pipeline in gstreamer.py:
+#   sudo apt install -y \
+#       gstreamer1.0-plugins-base \
+#       gstreamer1.0-plugins-good \
+#       gstreamer1.0-plugins-bad \
+#       gstreamer1.0-pulseaudio \
+#       libgstreamer1.0-dev \
+#       gir1.2-gstreamer-1.0
+# ──────────────────────────────────────────────────────────

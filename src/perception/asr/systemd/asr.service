@@ -1,0 +1,39 @@
+[Unit]
+Description=KidSpark — ASR Service (Riva + GStreamer)
+# Requires the Riva/Triton container to be healthy before starting.
+# triton_manager.service is the unit that starts the riva-speech Docker container.
+After=sound.target
+After=triton_manager.service
+Requires=triton_manager.service
+
+[Service]
+# Wait for the Riva Docker container to be running
+ExecStartPre=/usr/bin/bash -c 'until [ "$(docker inspect -f {{.State.Running}} riva-speech)" == "true" ]; do sleep 1; done'
+# Wait for the gRPC service inside the container to become healthy
+ExecStartPre=/usr/bin/bash -c 'until docker exec riva-speech /bin/grpc_health_probe -addr=localhost:50051; do sleep 1; done'
+
+User=touti
+Environment=XDG_RUNTIME_DIR="/run/user/1000"
+Environment=DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/1000/bus"
+Environment=PYTHONUNBUFFERED=1
+
+WorkingDirectory=/home/touti/dev/explanation/src/perception/asr
+
+# Two processes are required:
+#   1. gstreamer.py  — captures mic audio via GStreamer and pushes over ZMQ
+#   2. speech_recognizer.py — pulls audio from ZMQ and streams to Riva gRPC
+
+ExecStart=/usr/bin/bash -c '\
+    source /home/touti/dev/explanation/src/perception/asr/.venv/bin/activate && \
+    python gstreamer.py & \
+    GSTREAMER_PID=$! && \
+    python speech_recognizer.py; \
+    kill $GSTREAMER_PID'
+
+Restart=on-failure
+
+StandardOutput=truncate:/home/touti/dev/explanation/src/perception/asr/asr.log
+StandardError=truncate:/home/touti/dev/explanation/src/perception/asr/asr.log
+
+[Install]
+WantedBy=default.target

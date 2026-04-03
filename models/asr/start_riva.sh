@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# =============================================================================
+# start_riva.sh — Start the Riva Speech container (Triton backend + gRPC API)
+#
+# Run after setup_riva.sh has populated the model repository.
+# The container exposes the gRPC endpoint at localhost:50051 which is consumed
+# by src/perception/asr/speech_recognizer.py via riva.client.
+#
+# Usage:
+#   bash start_riva.sh
+# =============================================================================
+set -euo pipefail
+
+# ── Configuration ─────────────────────────────────────────────────────────────
+RIVA_IMAGE="nvcr.io/nvidia/riva/riva-speech:2.17.0-l4t-aarch64"
+CONTAINER_NAME="riva-speech"
+RIVA_DATA_DIR="${HOME}/riva_model_repo"
+RIVA_API_PORT=50051
+
+# ── Guard: do not start a second instance ─────────────────────────────────────
+if docker ps --format '{{.Names}}' | grep -q "^${CONTAINER_NAME}$"; then
+    echo "[INFO] Container '${CONTAINER_NAME}' is already running."
+    exit 0
+fi
+
+# ── Remove any stopped container with the same name ───────────────────────────
+if docker ps -a --format '{{.Names}}' | grep -q "^${CONTAINER_NAME}$"; then
+    echo "[INFO] Removing stopped container '${CONTAINER_NAME}'..."
+    docker rm "${CONTAINER_NAME}"
+fi
+
+# ── Start container ───────────────────────────────────────────────────────────
+# Entrypoint: /opt/riva/bin/start-riva (no .sh)
+#   • starts tritonserver reading /data/models, waits until healthy
+#   • then starts riva_server --triton_uri=localhost:8001
+#   • passes remaining args ($@) to riva_server
+# Flags from inference_server/riva_start.sh (tegra path):
+#   --ipc=host          shared memory between triton and riva_server
+#   --network host      gRPC port exposed directly on the host
+#   --ulimit memlock=-1 required by tritonserver for GPU memory locking
+#   --device /dev/bus/usb --device /dev/snd  tegra/Jetson USB + audio devices
+echo "[INFO] Starting Riva Speech container..."
+docker run -d \
+    --init \
+    --name "${CONTAINER_NAME}" \
+    --runtime=nvidia \
+    --ipc=host \
+    --network host \
+    --ulimit memlock=-1 \
+    --ulimit stack=67108864 \
+    --device /dev/bus/usb \
+    --device /dev/snd \
+    -p "${RIVA_API_PORT}:${RIVA_API_PORT}" \
+    -p 8000:8000 \
+    -p 8001:8001 \
+    -p 8002:8002 \
+    -v "${RIVA_DATA_DIR}:/data" \
+    "${RIVA_IMAGE}" \
+    start-riva --riva-uri="0.0.0.0:${RIVA_API_PORT}" \
+               --asr_service=true \
+               --tts_service=false \
+               --nlp_service=false
+
+# ── Wait for gRPC endpoint to become healthy ──────────────────────────────────
+# start-riva waits for Triton internally before launching riva_server,
+# so we just poll grpc_health_probe until the gRPC API is ready.
+echo "[INFO] Waiting for Riva gRPC service on port ${RIVA_API_PORT}..."
+for i in $(seq 1 30); do
+    if docker exec "${CONTAINER_NAME}" /bin/grpc_health_probe \
+            -addr="localhost:${RIVA_API_PORT}" 2>/dev/null; then
+        echo "[OK] Riva Speech service is ready at localhost:${RIVA_API_PORT}"
+        exit 0
+    fi
+    echo "  ... not ready yet, retrying in 10s (attempt ${i}/30)"
+    sleep 10
+done
+
+echo "[ERROR] Riva did not become healthy after 5 minutes."
+echo "        Check logs with: docker logs ${CONTAINER_NAME}"
+exit 1
