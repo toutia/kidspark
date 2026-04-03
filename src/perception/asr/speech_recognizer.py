@@ -35,9 +35,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--file-streaming-chunk",
         type=int,
-        default=160,
-        help="Frames per chunk forwarded to Riva (160 = 10 ms at 16 kHz).",
+        default=560,
+        help="Frames per chunk forwarded to Riva (560 = 35 ms at 16 kHz ≈ 1 AM timestep).",
     )
+  
     return parser.parse_args()
 
 
@@ -62,6 +63,8 @@ def audio_generator(chunk_frames: int):
 # ─────────────────────────────────────────────────────────────────────────────
 def main():
     args = parse_args()
+    print(args)
+    last_interim = None
 
     auth = riva.client.Auth(
         args.ssl_cert, args.use_ssl, riva_config["RIVA_SPEECH_API_URL"], args.metadata
@@ -79,6 +82,22 @@ def main():
         if asr_config.get("SPEAKER_DIARIZATION", False):
             print("[WARN] Speaker diarization not supported by this Riva client version; disabling.")
 
+    # Endpointing config — reduces time-to-final by shortening the silence window
+    # and enabling 2-pass EOU (stop_history_eou < stop_history).
+    endpointing_cfg = None
+    eou = asr_config.get("ENDPOINTING", {})
+    if eou and getattr(riva.client, "EndpointingConfig", None):
+        endpointing_cfg = riva.client.EndpointingConfig(
+            start_history=eou.get("start_history", 200),
+            start_threshold=eou.get("start_threshold", 0.1),
+            stop_history=eou.get("stop_history", 400),
+            stop_threshold=eou.get("stop_threshold", 0.98),
+            stop_history_eou=eou.get("stop_history_eou", 160),
+            stop_threshold_eou=eou.get("stop_threshold_eou", 0.6),
+        )
+    elif eou:
+        print("[WARN] EndpointingConfig not available in this Riva client version; using server defaults.")
+
     config = riva.client.StreamingRecognitionConfig(
         config=riva.client.RecognitionConfig(
             encoding=riva.client.AudioEncoding.LINEAR_PCM,
@@ -90,6 +109,7 @@ def main():
             sample_rate_hertz=asr_config["SAMPLING_RATE"],
             audio_channel_count=1,
             diarization_config=diarization_cfg,
+            endpointing_config=endpointing_cfg,
         ),
         interim_results=True,
     )
@@ -99,7 +119,7 @@ def main():
         f"Language: {asr_config['LANGUAGE_CODE']}  |  Rate: {asr_config['SAMPLING_RATE']} Hz  "
         f"|  Chunk: {args.file_streaming_chunk} frames ({chunk_ms:.0f} ms)"
     )
-    print("Listening via GStreamer/ZeroMQ... (Ctrl+C to stop)\n")
+    print("Listening via GStreamer/ZeroMQ... (Ctrl+C to stop)")
 
     try:
         responses = asr_service.streaming_response_generator(
@@ -116,32 +136,20 @@ def main():
                 transcript = result.alternatives[0].transcript
                 confidence = result.alternatives[0].confidence
 
-                if result.is_final and confidence >= asr_config["CONFIDENCE_THRESHOLD"]:
-                    # If diarization is enabled, print per-speaker segments using word-level tags
-                    words = getattr(result.alternatives[0], "words", [])
-                    if words:
-                        segments = []
-                        current_speaker = None
-                        current_tokens = []
-                        for w in words:
-                            tag = getattr(w, "speaker_tag", None)
-                            token = w.word
-                            if current_speaker is None:
-                                current_speaker = tag
-                            if tag != current_speaker:
-                                segments.append((current_speaker, " ".join(current_tokens)))
-                                current_tokens = []
-                                current_speaker = tag
-                            current_tokens.append(token)
-                        if current_tokens:
-                            segments.append((current_speaker, " ".join(current_tokens)))
+                if not transcript.strip():
+                    continue
 
-                        print(f"[FINAL] (conf: {confidence:.2f})")
-                        for speaker, text in segments:
-                            label = speaker if speaker is not None else "?"
-                            print(f"  Speaker {label}: {text}")
-                    else:
-                        print(f"[FINAL] {transcript}  (conf: {confidence:.2f})")
+               # Interim results are printed with a carriage return to overwrite the same line.
+                if not result.is_final:
+                    last_interim = transcript
+                    print(f"\r[INTERIM] {transcript}  (conf: {confidence:.2f})", end="", flush=True)
+
+                if result.is_final and confidence >= asr_config["CONFIDENCE_THRESHOLD"]:
+                    if last_interim is not None:
+                        last_interim = None
+                    print()
+                    print(f"[FINAL] {transcript}  (conf: {confidence:.2f})", flush=True)
+                
 
     except KeyboardInterrupt:
         pass

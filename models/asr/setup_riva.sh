@@ -14,6 +14,14 @@
 # =============================================================================
 set -euo pipefail
 
+err() {
+    echo "[ERROR] $*" >&2
+}
+
+info() {
+    echo "[INFO] $*"
+}
+
 # ── Configuration ─────────────────────────────────────────────────────────────
 # Target platform
 RIVA_TARGET_GPU_FAMILY="tegra"
@@ -55,8 +63,35 @@ if [[ -z "${NGC_API_KEY:-}" ]] && [[ -f "${HOME}/.ngc/config" ]]; then
 fi
 
 if [[ -z "${NGC_API_KEY:-}" ]]; then
-    echo "[ERROR] NGC_API_KEY is not set."
-    echo "        Export it, or run 'ngc config set' to store it in ~/.ngc/config."
+    err "NGC_API_KEY is not set."
+    echo "        Export it in your current shell:"
+    echo "          export NGC_API_KEY=<your-ngc-api-key>"
+    echo "        Or persist it in ~/.bashrc, then open a new shell."
+    echo "        Optional: if you have the NGC CLI installed, run 'ngc config set'."
+    exit 1
+fi
+
+# ── Preflight checks ──────────────────────────────────────────────────────────
+if ! command -v docker >/dev/null 2>&1; then
+    err "Docker is not installed or not in PATH."
+    echo "        Install Docker first, then re-run this script."
+    exit 1
+fi
+
+if ! docker info >/dev/null 2>&1; then
+    err "Cannot access Docker daemon (permission denied or daemon not running)."
+    echo "        Fix steps:"
+    echo "          1) sudo systemctl enable --now docker"
+    echo "          2) sudo usermod -aG docker \"$USER\""
+    echo "          3) newgrp docker   (or log out/in)"
+    echo "          4) docker info"
+    exit 1
+fi
+
+if ! docker info --format '{{json .Runtimes}}' | grep -q 'nvidia'; then
+    err "NVIDIA Docker runtime is not detected."
+    echo "        Ensure your Docker daemon is configured with the nvidia runtime,"
+    echo "        then restart Docker: sudo systemctl restart docker"
     exit 1
 fi
 
@@ -65,19 +100,19 @@ version_string=$(docker version --format '{{.Server.Version}}')
 maj_ver=$(echo "${version_string}" | awk -F. '{print $1}')
 min_ver=$(echo "${version_string}" | awk -F. '{print $2}')
 if [[ "${maj_ver}" -lt 19 ]] || ([[ "${maj_ver}" -eq 19 ]] && [[ "${min_ver}" -lt 3 ]]); then
-    echo "[ERROR] Docker >= 19.03 required (found ${version_string})."
+    err "Docker >= 19.03 required (found ${version_string})."
     exit 1
 fi
 
 # ── NGC login ─────────────────────────────────────────────────────────────────
-echo "[INFO] Logging into NGC container registry..."
+info "Logging into NGC container registry..."
 echo "${NGC_API_KEY}" | docker login nvcr.io -u "\$oauthtoken" --password-stdin
 
 # ── Pull the Riva image ───────────────────────────────────────────────────────
 if [[ $(docker images --filter=reference="${RIVA_IMAGE}" -q | wc -l) -eq 1 ]]; then
-    echo "[INFO] Image ${RIVA_IMAGE} already present. Skipping pull."
+    info "Image ${RIVA_IMAGE} already present. Skipping pull."
 else
-    echo "[INFO] Pulling Riva image: ${RIVA_IMAGE}"
+    info "Pulling Riva image: ${RIVA_IMAGE}"
     docker pull "${RIVA_IMAGE}"
 fi
 
@@ -89,24 +124,27 @@ fi
 mkdir -p "${RIVA_DATA_DIR}"
 
 if [[ -d "${RIVA_DATA_DIR}/models" ]] && [[ -n "$(ls -A "${RIVA_DATA_DIR}/models" 2>/dev/null)" ]]; then
-    echo "[INFO] Models already present in ${RIVA_DATA_DIR}/models. Skipping download."
+    info "Models already present in ${RIVA_DATA_DIR}/models. Skipping download."
 else
-    echo "[INFO] Downloading pre-built ASR models from NGC..."
+    info "Downloading pre-built ASR models from NGC..."
     echo "       ASR model : ${MODEL_ASR}"
     echo "       PnC model : ${MODEL_PNC}"
 
-    # Start the Riva container in the background so we can exec into it
-    docker rm -f riva-models-download &>/dev/null || true
-    docker run -it -d --rm \
+    # Run download + extraction in a single foreground container.
+    # --entrypoint bash overrides start-riva (which would crash without models).
+    # --rm cleans up automatically on exit.
+    mkdir -p "${RIVA_DATA_DIR}/prebuilt" "${RIVA_DATA_DIR}/models"
+    docker run --rm \
+        --network host \
         -v "${RIVA_DATA_DIR}:/data" \
         -e "NGC_CLI_API_KEY=${NGC_API_KEY}" \
         -e "NGC_CLI_ORG=${RIVA_NGC_ORG}" \
-        --name riva-models-download \
-        "${RIVA_IMAGE}" &>/dev/null
-
-    # Install NGC CLI inside the container, then download all models
-    docker exec riva-models-download bash -c '
+        --entrypoint bash \
+        "${RIVA_IMAGE}" \
+        -c '
         set -e
+
+        # ── Install NGC CLI ────────────────────────────────────────────────
         cd /usr/local/bin
         wget --no-verbose \
             https://api.ngc.nvidia.com/v2/resources/nvidia/ngc-apps/ngc_cli/versions/3.50.0/files/ngccli_arm64.zip
@@ -114,8 +152,8 @@ else
         chmod u+x ngc-cli/ngc
         rm -f ngccli_arm64.zip
         mv ngc-cli/* .
-        cd -
 
+        # ── Download models ────────────────────────────────────────────────
         rm -rf /tmp/artifacts
         mkdir -p /tmp/artifacts
         cd /tmp/artifacts
@@ -125,33 +163,19 @@ else
             ngc registry model download-version "${model}"
         done
 
-        mkdir -p /data/prebuilt /data/models
         for f in /tmp/artifacts/*/*.tar.gz; do
             mv "${f}" /data/prebuilt/ 2>/dev/null || true
         done
-    '
 
-    docker container stop riva-models-download &>/dev/null
-
-    # Extract the pre-built tarballs into the model repository
-    echo "[INFO] Extracting pre-built models into ${RIVA_DATA_DIR}/models..."
-    docker rm -f riva-models-extract &>/dev/null || true
-    docker run -it -d --rm \
-        -v "${RIVA_DATA_DIR}:/data" \
-        --name riva-models-extract \
-        "${RIVA_IMAGE}" &>/dev/null
-
-    docker exec riva-models-extract bash -c '
-        mkdir -p /data/models
+        # ── Extract pre-built tarballs ─────────────────────────────────────
+        echo "[INFO] Extracting pre-built models..."
         for f in /data/prebuilt/*.tar.gz; do
-            echo "[INFO] Extracting: $(basename ${f})"
-            tar xf "${f}" -C /data/models/ 2>/dev/null
+            echo "[INFO] Extracting: $(basename "${f}")"
+            tar xf "${f}" -C /data/models/
         done
-    '
-
-    docker container stop riva-models-extract &>/dev/null
+        '
 fi
 
 echo
-echo "[INFO] Model initialisation complete. Models stored in: ${RIVA_DATA_DIR}"
-echo "[INFO] Run start_riva.sh to launch the inference server."
+info "Model initialisation complete. Models stored in: ${RIVA_DATA_DIR}"
+info "Run start_riva.sh to launch the inference server."

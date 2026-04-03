@@ -95,8 +95,8 @@ pipeline_description = (
     "audio/x-raw,format=S16LE,channels=1,rate=16000 ! "
     # Insert WebRTC DSP element for native noise suppression (low-latency)
     # We enable noise suppression (moderate) and high-pass filter.
-    "webrtcdsp noise-suppression=true noise-suppression-level=1 high-pass-filter=true gain-control=false ! "
-    "webrtcechoprobe ! "
+    # "webrtcdsp noise-suppression=true noise-suppression-level=1 high-pass-filter=true gain-control=false ! "
+    # "webrtcechoprobe ! "
     "appsink name=appsink emit-signals=True max-buffers=0 drop=False"
 )
 

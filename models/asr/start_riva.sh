@@ -17,6 +17,13 @@ CONTAINER_NAME="riva-speech"
 RIVA_DATA_DIR="${HOME}/riva_model_repo"
 RIVA_API_PORT=50051
 
+# ── Guard: model repository must be populated before starting ─────────────────
+if [[ ! -d "${RIVA_DATA_DIR}/models" ]] || [[ -z "$(ls -A "${RIVA_DATA_DIR}/models" 2>/dev/null)" ]]; then
+    echo "[ERROR] Model repository not found or empty: ${RIVA_DATA_DIR}/models"
+    echo "        Run setup_riva.sh first to download and initialise the ASR models."
+    exit 1
+fi
+
 # ── Guard: do not start a second instance ─────────────────────────────────────
 if docker ps --format '{{.Names}}' | grep -q "^${CONTAINER_NAME}$"; then
     echo "[INFO] Container '${CONTAINER_NAME}' is already running."
