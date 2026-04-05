@@ -1,0 +1,4 @@
+llama-cpp-python[cuda]
+huggingface_hub>=0.22
+pyyaml==5.4.1
+pyzmq==27.1.0

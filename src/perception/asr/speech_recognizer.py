@@ -15,6 +15,12 @@ pull_socket = context.socket(zmq.PULL)
 pull_socket.setsockopt(zmq.RCVHWM, 0)          # unlimited — never drop audio chunks
 pull_socket.connect("tcp://localhost:5555")
 
+# ─────────────────────────────────────────────────────────────────────────────
+# ZeroMQ PUSH — publishes FINAL transcripts to the Orchestrator (port 5556)
+# ─────────────────────────────────────────────────────────────────────────────
+finals_socket = context.socket(zmq.PUSH)
+finals_socket.connect("tcp://localhost:5556")
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 # ARGUMENT PARSING
@@ -149,12 +155,15 @@ def main():
                         last_interim = None
                     print()
                     print(f"[FINAL] {transcript}  (conf: {confidence:.2f})", flush=True)
+                    # Publish to Orchestrator via ZeroMQ PUSH (port 5556)
+                    finals_socket.send_string(transcript, flags=zmq.NOBLOCK)
                 
 
     except KeyboardInterrupt:
         pass
     finally:
         pull_socket.close()
+        finals_socket.close()
         context.term()
 
 

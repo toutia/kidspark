@@ -1,0 +1,5 @@
+tritonclient[grpc]
+numpy==1.21.5
+huggingface_hub
+
+#echo "/usr/lib/python3/dist-packages" >> tts_venv/lib/python3.10/site-packages/system-gi.pth

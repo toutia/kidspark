@@ -1,0 +1,86 @@
+subject: math
+version: "1.0"
+
+lessons:
+  - id: count_1_5
+    title: "Compter de 1 à 5"
+    difficulty: 1
+    age_range: [3, 5]
+    prerequisites: []
+    objectives:
+      - "Reconnaître et nommer les chiffres de 1 à 5"
+      - "Compter des objets jusqu'à 5"
+    prompt_hint: "Aide l'enfant à compter des objets de 1 à 5 avec des exemples concrets et visuels."
+    mastery_threshold: 0.8
+    min_attempts: 3
+
+  - id: count_1_10
+    title: "Compter de 1 à 10"
+    difficulty: 2
+    age_range: [4, 6]
+    prerequisites: [count_1_5]
+    objectives:
+      - "Reconnaître et nommer les chiffres de 1 à 10"
+      - "Compter des objets jusqu'à 10"
+    prompt_hint: "Continue à compter de 6 à 10 en t'appuyant sur ce que l'enfant sait déjà de 1 à 5."
+    mastery_threshold: 0.8
+    min_attempts: 3
+
+  - id: addition_basic
+    title: "Additions simples (résultat ≤ 5)"
+    difficulty: 3
+    age_range: [5, 7]
+    prerequisites: [count_1_5]
+    objectives:
+      - "Comprendre le concept d'addition"
+      - "Calculer des additions dont le résultat est inférieur ou égal à 5"
+    prompt_hint: "Utilise des objets concrets (pommes, étoiles) pour illustrer les additions simples."
+    mastery_threshold: 0.8
+    min_attempts: 3
+
+  - id: addition_10
+    title: "Additions jusqu'à 10"
+    difficulty: 4
+    age_range: [6, 8]
+    prerequisites: [count_1_10, addition_basic]
+    objectives:
+      - "Calculer des additions dont le résultat est inférieur ou égal à 10"
+    prompt_hint: "Encourage l'enfant à compter sur ses doigts ou à visualiser des groupes d'objets."
+    mastery_threshold: 0.8
+    min_attempts: 3
+
+  - id: subtraction_basic
+    title: "Soustractions simples (résultat ≥ 0)"
+    difficulty: 5
+    age_range: [6, 8]
+    prerequisites: [addition_10]
+    objectives:
+      - "Comprendre le concept de soustraction"
+      - "Calculer des soustractions simples avec des résultats positifs"
+    prompt_hint: "Illustre la soustraction en retirant des objets d'un groupe : 'Si tu as 5 pommes et que tu en manges 2, combien en reste-t-il ?'"
+    mastery_threshold: 0.8
+    min_attempts: 3
+
+  - id: shapes_basic
+    title: "Les formes géométriques de base"
+    difficulty: 2
+    age_range: [3, 6]
+    prerequisites: []
+    objectives:
+      - "Identifier le cercle, le carré, le triangle et le rectangle"
+      - "Retrouver ces formes dans l'environnement"
+    prompt_hint: "Montre des exemples concrets : une roue = cercle, une fenêtre = rectangle, etc."
+    mastery_threshold: 0.8
+    min_attempts: 3
+
+  - id: comparison_basic
+    title: "Comparer des quantités (plus, moins, égal)"
+    difficulty: 3
+    age_range: [4, 7]
+    prerequisites: [count_1_10]
+    objectives:
+      - "Utiliser les mots 'plus que', 'moins que', 'autant que'"
+      - "Comparer deux groupes d'objets"
+    prompt_hint: "Pose des questions comme 'Qui a plus de bonbons : Ali avec 3 ou Lina avec 5 ?'"
+    mastery_threshold: 0.8
+    min_attempts: 3

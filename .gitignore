@@ -23,6 +23,8 @@ MANIFEST
 
 # Virtual environments
 venv/
+.venv/
+tts_venv/
 env/
 ENV/
 
@@ -40,8 +42,9 @@ ENV/
 htmlcov/
 
 # Models & data (large, should not be committed)
+# Model files live outside the repo under ~/kidspark_models/ (see models/*/README.env)
 models/asr/model_repository/
-~/riva_model_repo/
+data/profiles/*.db
 *.onnx
 *.trt
 *.gguf

@@ -1,0 +1,96 @@
+subject: language
+version: "1.0"
+
+lessons:
+  - id: alphabet_vowels
+    title: "Les voyelles : A, E, I, O, U"
+    difficulty: 1
+    age_range: [3, 5]
+    prerequisites: []
+    objectives:
+      - "Reconnaître et nommer les voyelles A, E, I, O, U"
+      - "Identifier une voyelle dans un mot simple"
+    prompt_hint: "Utilise des mots simples et amusants : 'A comme Ananas', 'E comme Étoile', etc."
+    mastery_threshold: 0.8
+    min_attempts: 3
+
+  - id: alphabet_full
+    title: "L'alphabet complet"
+    difficulty: 2
+    age_range: [4, 6]
+    prerequisites: [alphabet_vowels]
+    objectives:
+      - "Réciter l'alphabet de A à Z"
+      - "Reconnaître les lettres majuscules et minuscules"
+    prompt_hint: "Apprends l'alphabet en chansons et en associant chaque lettre à un animal ou objet familier."
+    mastery_threshold: 0.8
+    min_attempts: 3
+
+  - id: syllables_cv
+    title: "Syllabes simples (consonne + voyelle)"
+    difficulty: 3
+    age_range: [5, 7]
+    prerequisites: [alphabet_full]
+    objectives:
+      - "Lire et prononcer des syllabes simples : ma, pa, ro, si..."
+      - "Assembler deux syllabes pour former un mot"
+    prompt_hint: "Travaille les syllabes avec des flashcards visuelles : 'ma-man', 'pa-pa', 'ro-bot'."
+    mastery_threshold: 0.8
+    min_attempts: 3
+
+  - id: reading_words_3
+    title: "Lire des mots de 3 lettres"
+    difficulty: 4
+    age_range: [5, 7]
+    prerequisites: [syllables_cv]
+    objectives:
+      - "Déchiffrer et lire des mots courts de 3 lettres : chat, sol, bal"
+    prompt_hint: "Montre l'image de l'objet pendant que l'enfant lit le mot correspondant."
+    mastery_threshold: 0.8
+    min_attempts: 3
+
+  - id: reading_sentences
+    title: "Lire une phrase simple"
+    difficulty: 5
+    age_range: [6, 8]
+    prerequisites: [reading_words_3]
+    objectives:
+      - "Lire une phrase courte de 3 à 5 mots"
+      - "Comprendre le sens de la phrase"
+    prompt_hint: "Utilise des phrases liées aux centres d'intérêt de l'enfant : animaux, jouets, famille."
+    mastery_threshold: 0.8
+    min_attempts: 3
+
+  - id: vocabulary_colors
+    title: "Les couleurs"
+    difficulty: 1
+    age_range: [3, 5]
+    prerequisites: []
+    objectives:
+      - "Nommer les couleurs : rouge, bleu, vert, jaune, orange, violet, rose, blanc, noir"
+    prompt_hint: "Associe chaque couleur à un objet bien connu : 'rouge comme la tomate'."
+    mastery_threshold: 0.8
+    min_attempts: 3
+
+  - id: vocabulary_animals
+    title: "Les animaux (vocabulaire de base)"
+    difficulty: 2
+    age_range: [3, 6]
+    prerequisites: []
+    objectives:
+      - "Nommer 10 animaux courants et leur cri"
+      - "Classer les animaux : ferme, jungle, mer"
+    prompt_hint: "Imite les sons des animaux pour rendre la leçon mémorable et amusante."
+    mastery_threshold: 0.8
+    min_attempts: 3
+
+  - id: comprehension_oral
+    title: "Compréhension orale — courte histoire"
+    difficulty: 4
+    age_range: [6, 9]
+    prerequisites: [vocabulary_animals, vocabulary_colors]
+    objectives:
+      - "Écouter une courte histoire et répondre à 3 questions simples"
+    prompt_hint: "Raconte une mini-histoire de 4 à 5 phrases, puis pose des questions : Qui ? Quoi ? Où ?"
+    mastery_threshold: 0.8
+    min_attempts: 3

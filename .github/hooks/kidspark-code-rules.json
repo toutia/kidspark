@@ -1,0 +1,11 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "type": "command",
+        "command": "echo '[hook] Code written → check: (1) logger.info/debug at key points? (2) no silent fallbacks — raise RuntimeError with fix hint on infra failure? (3) no over-engineering beyond what was asked?'",
+        "matcher": "replace_string_in_file|create_file|multi_replace_string_in_file"
+      }
+    ]
+  }
+}

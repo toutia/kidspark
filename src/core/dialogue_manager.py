@@ -1,0 +1,136 @@
+"""Conversation state machine for KidSpark.
+
+States
+------
+IDLE       → waiting for the child to speak
+LISTENING  → child is speaking (ASR streaming)
+PROCESSING → transcript received, LLM is generating a response
+SPEAKING   → TTS is playing the response
+
+Transitions are triggered explicitly by the Orchestrator as events flow
+through the pipeline.
+"""
+from __future__ import annotations
+
+import logging
+from enum import Enum
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from core.learner_profile import LearnerProfile
+
+logger = logging.getLogger(__name__)
+
+# ── State machine ─────────────────────────────────────────────────────────────
+
+
+class State(str, Enum):
+    IDLE = "idle"
+    LISTENING = "listening"
+    PROCESSING = "processing"
+    SPEAKING = "speaking"
+
+
+_VALID_TRANSITIONS: dict[State, set[State]] = {
+    State.IDLE:       {State.LISTENING},
+    State.LISTENING:  {State.PROCESSING, State.IDLE},
+    State.PROCESSING: {State.SPEAKING, State.IDLE},
+    State.SPEAKING:   {State.IDLE, State.LISTENING},
+}
+
+
+class DialogueManager:
+    """Manage conversation state and history for a single child session.
+
+    Parameters
+    ----------
+    child_id :
+        Unique identifier for the child (used to load/persist the profile).
+    profile :
+        Open :class:`~core.learner_profile.LearnerProfile` instance.
+    max_history :
+        Maximum number of message dicts kept in ``history``.
+    """
+
+    def __init__(
+        self,
+        child_id: str,
+        profile: LearnerProfile,
+        max_history: int = 20,
+    ) -> None:
+        self.child_id = child_id
+        self._profile = profile
+        self._max_history = max_history
+        self._state = State.IDLE
+        self.history: list[dict[str, str]] = []
+
+    # ── State machine ─────────────────────────────────────────────────────────
+
+    @property
+    def state(self) -> State:
+        return self._state
+
+    def transition(self, new_state: State) -> None:
+        """Move to *new_state*, raising ``ValueError`` for invalid transitions."""
+        allowed = _VALID_TRANSITIONS.get(self._state, set())
+        if new_state not in allowed:
+            raise ValueError(
+                f"Invalid transition: {self._state} → {new_state}. "
+                f"Allowed: {allowed}"
+            )
+        logger.debug("[Dialogue] %s → %s", self._state, new_state)
+        self._state = new_state
+
+    # ── Transcript processing ─────────────────────────────────────────────────
+
+    def process(self, transcript: str) -> bool:
+        """Record *transcript* as a user turn and decide whether to respond.
+
+        Returns
+        -------
+        bool
+            ``True`` if the orchestrator should proceed with LLM generation,
+            ``False`` if the transcript should be ignored (empty, duplicate,
+            or system is currently speaking).
+        """
+        transcript = transcript.strip()
+        if not transcript:
+            return False
+
+        # Ignore new transcript while still speaking (debounce)
+        if self._state == State.SPEAKING:
+            logger.debug("[Dialogue] Ignoring transcript while SPEAKING.")
+            return False
+
+        # Deduplicate consecutive identical utterances
+        if self.history and self.history[-1] == {"role": "user", "content": transcript}:
+            logger.debug("[Dialogue] Duplicate transcript — ignored.")
+            return False
+
+        self._append({"role": "user", "content": transcript})
+        self.transition(State.PROCESSING)
+        return True
+
+    def record_response(self, response: str) -> None:
+        """Append the assistant's response to history and transition to SPEAKING."""
+        self._append({"role": "assistant", "content": response})
+        self.transition(State.SPEAKING)
+
+    def finish_speaking(self) -> None:
+        """Signal that TTS playback has finished; return to IDLE."""
+        self.transition(State.IDLE)
+
+    # ── Profile access ────────────────────────────────────────────────────────
+
+    def profile_summary(self) -> dict:
+        """Return a lightweight snapshot of the learner's profile for prompt building."""
+        return self._profile.summary(self.child_id)
+
+    # ── Private helpers ───────────────────────────────────────────────────────
+
+    def _append(self, message: dict[str, str]) -> None:
+        self.history.append(message)
+        # Trim history to avoid unbounded growth
+        if len(self.history) > self._max_history:
+            # Keep the oldest 2 messages (for context continuity) + the newest N-2
+            self.history = self.history[:2] + self.history[-(self._max_history - 2):]

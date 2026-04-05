@@ -1,45 +1,38 @@
 #!/usr/bin/env bash
 # =============================================================================
-# setup_riva.sh — Pull the Riva Speech container and initialise ASR models
+# setup_riva.sh — Download and initialise Riva ASR models
 #
-# Run once on the Jetson AGX Orin before starting the ASR service.
+# Run once on the Jetson AGX Orin before starting the speech service.
 # Requires:
-#   • Docker with NVIDIA container runtime (nvidia-docker2 or CDI)
+#   • kidspark-speech:latest image already built (run setup_tts.sh first)
 #   • NGC API key exported as NGC_API_KEY or stored in ~/.ngc/config
 #   • Internet access (first run only; models are cached locally after)
 #
 # Usage:
-#   export NGC_API_KEY=<your-ngc-api-key>   # or configure via: ngc config set
-#   bash setup_riva.sh
+#   export NGC_API_KEY=<your-ngc-api-key>
+#   bash models/asr/setup_riva.sh
 # =============================================================================
 set -euo pipefail
 
-err() {
-    echo "[ERROR] $*" >&2
-}
-
-info() {
-    echo "[INFO] $*"
-}
+err()  { echo "[ERROR] $*" >&2; }
+info() { echo "[INFO] $*"; }
+die()  { err "$*"; exit 1; }
 
 # ── Configuration ─────────────────────────────────────────────────────────────
-# Target platform
-RIVA_TARGET_GPU_FAMILY="tegra"
-RIVA_TEGRA_PLATFORM="orin"
+# Unified speech image: Riva base + XTTSv2. Build with: bash models/tts/setup_tts.sh
+KIDSPARK_IMAGE="kidspark-speech:latest"
+CONTAINER_NAME="kidspark-speech"
 
-# NGC coordinates — keep in sync with the pulled image tag
-RIVA_NGC_ORG="nvidia"
-RIVA_NGC_TEAM="riva"
-RIVA_NGC_IMAGE_VERSION="2.17.0"
-RIVA_NGC_MODEL_VERSION="2.17.0"
-
-RIVA_IMAGE="nvcr.io/${RIVA_NGC_ORG}/${RIVA_NGC_TEAM}/riva-speech:${RIVA_NGC_IMAGE_VERSION}-l4t-aarch64"
-CONTAINER_NAME="riva-speech"
-
-# Persisted model store on host (mounted as /data inside the container)
-RIVA_DATA_DIR="${HOME}/riva_model_repo"
+# ASR model store — unified under ~/kidspark_models/ alongside LLM and TTS
+RIVA_DATA_DIR="${HOME}/kidspark_models/asr"
 
 RIVA_API_PORT=50051
+
+# NGC coordinates for model downloads
+RIVA_NGC_ORG="nvidia"
+RIVA_TARGET_GPU_FAMILY="tegra"
+RIVA_TEGRA_PLATFORM="orin"
+RIVA_NGC_MODEL_VERSION="2.17.0"
 
 # Language to deploy — must match asr_config["LANGUAGE_CODE"] in config.py
 # Builds the NGC model path component, e.g. fr-FR → fr_fr
@@ -104,35 +97,35 @@ if [[ "${maj_ver}" -lt 19 ]] || ([[ "${maj_ver}" -eq 19 ]] && [[ "${min_ver}" -l
     exit 1
 fi
 
+# kidspark-speech must exist before we can download models into it
+if ! docker images --format '{{.Repository}}:{{.Tag}}' | grep -q "^${KIDSPARK_IMAGE}$"; then
+    err "Image '${KIDSPARK_IMAGE}' not found."
+    echo "        Build it first:"
+    echo "          bash models/tts/setup_tts.sh"
+    exit 1
+fi
+
 # ── NGC login ─────────────────────────────────────────────────────────────────
 info "Logging into NGC container registry..."
 echo "${NGC_API_KEY}" | docker login nvcr.io -u "\$oauthtoken" --password-stdin
 
-# ── Pull the Riva image ───────────────────────────────────────────────────────
-if [[ $(docker images --filter=reference="${RIVA_IMAGE}" -q | wc -l) -eq 1 ]]; then
-    info "Image ${RIVA_IMAGE} already present. Skipping pull."
-else
-    info "Pulling Riva image: ${RIVA_IMAGE}"
-    docker pull "${RIVA_IMAGE}"
-fi
-
-# ── Download pre-built models (tegra path) ────────────────────────────────────
+# ── Download pre-built ASR models ────────────────────────────────────────────
 # On Jetson/tegra the servicemaker cannot run (requires CUDA >= 12.2).
 # Instead the speech-api container itself is used to download pre-built
 # model tarballs from NGC, which are then extracted directly into
 # ${RIVA_DATA_DIR}/models — no RMIR conversion step needed.
 mkdir -p "${RIVA_DATA_DIR}"
 
-if [[ -d "${RIVA_DATA_DIR}/models" ]] && [[ -n "$(ls -A "${RIVA_DATA_DIR}/models" 2>/dev/null)" ]]; then
-    info "Models already present in ${RIVA_DATA_DIR}/models. Skipping download."
+asr_model_count=$(find "${RIVA_DATA_DIR}/models" -mindepth 1 -maxdepth 1 ! -name 'xtts' 2>/dev/null | wc -l)
+if [[ "${asr_model_count}" -gt 0 ]]; then
+    info "ASR models already present in ${RIVA_DATA_DIR}/models. Skipping download."
 else
     info "Downloading pre-built ASR models from NGC..."
     echo "       ASR model : ${MODEL_ASR}"
     echo "       PnC model : ${MODEL_PNC}"
 
-    # Run download + extraction in a single foreground container.
-    # --entrypoint bash overrides start-riva (which would crash without models).
-    # --rm cleans up automatically on exit.
+    # Run download + extraction using kidspark-speech (same container as TTS).
+    # --entrypoint bash overrides start-riva so it doesn't crash without models.
     mkdir -p "${RIVA_DATA_DIR}/prebuilt" "${RIVA_DATA_DIR}/models"
     docker run --rm \
         --network host \
@@ -140,7 +133,7 @@ else
         -e "NGC_CLI_API_KEY=${NGC_API_KEY}" \
         -e "NGC_CLI_ORG=${RIVA_NGC_ORG}" \
         --entrypoint bash \
-        "${RIVA_IMAGE}" \
+        "${KIDSPARK_IMAGE}" \
         -c '
         set -e
 

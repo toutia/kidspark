@@ -1,31 +1,39 @@
-## Week 01 — KPI Check (6 April 2026)
+# Week 01 KPIs (31 March – 6 April 2026)
 
-### Commitments from last week (Phase 0 kickoff)
-- [ ] `setup_riva.sh` exits 0 — ✅/❌
-- [ ] `speech_recognizer.py` transcribes test phrase — ✅/❌
-- [ ] GitHub repo live with first commit — ✅/❌
-- [ ] CI (ruff + shellcheck) green — ✅/❌
+## Summary
+This document tracks the key performance indicators (KPIs) and deliverables for Week 01 of the project.
 
-### Technical KPIs
-| Metric                          | Target    | Actual | Δ |
-|---|---|---|---|
-| ASR latency p50 (ms)            | < 300     |        |   |
-| End-to-end loop latency p50 (ms)| < 1500    |        |   |
-| GPU VRAM used (GB)              | < 4       |        |   |
-| CI green                        | ✅        |        |   |
+---
 
-### Content KPIs
-| Metric               | Target | Actual |
-|---|---|---|
-| GitHub commits       | ≥ 3    |        |
-| YouTube ep scheduled | Ep 1   |        |
+## Objectives
+- Setup Riva ASR and verify basic transcription
+- Ensure repo and CI for linting are live
+- Measure initial ASR latency and VRAM usage
 
-### Commitments for Week 02
-- [ ] Install llama.cpp with CUDA on Orin (2 h)
-- [ ] Download Phi-3 Mini Q4_K_M GGUF (1 h)
-- [ ] Write `src/brain/llm_client.py` (3 h)
-- [ ] Benchmark: tokens/sec, VRAM (1 h)
-- [ ] Write + pass `test_llm_client.py` in CI (1 h)
+---
 
-### Blockers / Notes
--
+## KPIs
+| KPI                              | Target/Goal         | Actual      | Status    |
+|-----------------------------------|---------------------|-------------|-----------|
+| Riva ASR setup                    | Yes                 | Yes         | ✅        |
+| Transcribe test phrase            | Yes                 | Yes         | ✅        |
+| ASR latency p50 (ms)              | < 300               | < 400 ms    |           |
+| End-to-end loop latency p50 (ms)  | < 1500              |             |           |
+| GPU VRAM used (GB)                | < 4                 | Ok          |           |
+| GitHub repo live                  | Yes                 | Yes         | ✅        |
+| Linting in CI                     | Yes                 | Yes         | ✅        |
+| GitHub commits                    | ≥ 3                 |             |           |
+| YouTube ep scheduled              | Ep 1                |             |           |
+
+---
+
+## Notes
+- Tests: write unit & integration tests locally (pytest); skip CI for now since models not available in GitHub Actions
+- Latency measurements: record PARTIAL→FINAL times with `time.perf_counter()` in `speech_recognizer.py`
+- VRAM: use `nvidia-smi` polling or `nvidia-ml-py` wrapper
+
+---
+
+## Progress Log
+- 31 March: Project kickoff, repo created.
+- 6 April: Riva ASR setup, basic KPIs measured.

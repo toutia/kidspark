@@ -1,0 +1,39 @@
+# KidSpark — Python requirements
+# Install: pip install -r requirements.txt
+
+
+# ──────────────────────────────────────────────────────────
+# System dependencies (install before pip):
+#
+#   sudo apt install -y python3.10-dev portaudio19-dev
+#
+#
+# GStreamer plugins needed by the pipeline in gstreamer.py:
+#   sudo apt install -y \
+#       gstreamer1.0-plugins-base \
+#       gstreamer1.0-plugins-good \
+#       gstreamer1.0-plugins-bad \
+#       gstreamer1.0-pulseaudio \
+#       libgstreamer1.0-dev \
+#       gir1.2-gstreamer-1.0
+# ──────────────────────────────────────────────────────────
+
+# ── Trabsversal ────────────────────────────────────────────────────────────────
+huggingface_hub
+
+# ── Perception ────────────────────────────────────────────────────────────────
+pyzmq>=25.0              # ZeroMQ bindings (ASR ↔ Orchestrator messaging)
+nvidia-riva-client       # Riva ASR gRPC client
+
+# ── LLM ───────────────────────────────────────────────────────────────────────
+llama-cpp-python[cuda]   # llama.cpp with CUDA backend
+                         # Build: CMAKE_ARGS="-DLLAMA_CUDA=on" pip install llama-cpp-python
+
+# ── Core ──────────────────────────────────────────────────────────────────────
+pyyaml>=6.0              # Curriculum YAML parsing
+numpy==1.21.5
+
+# ── Tests ─────────────────────────────────────────────────────────────────────
+pytest>=8.0
+pytest-asyncio>=0.23
+
