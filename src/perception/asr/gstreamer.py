@@ -49,13 +49,11 @@ def on_new_sample(sink):
         log.warning("Failed to map buffer")
         return Gst.FlowReturn.OK
 
-    chunk = map_info.data  # raw PCM bytes
-    chunk_size = len(chunk)
+    chunk = bytes(map_info.data)  # raw PCM bytes (S16LE)
     buffer.unmap(map_info)
 
-    # Send audio chunk over ZeroMQ PUSH
     push_socket.send(chunk)
-    log.debug(f"Queued audio chunk: {chunk_size} bytes")
+    log.debug("Queued audio chunk: %d bytes", len(chunk))
     return Gst.FlowReturn.OK
 
 
@@ -88,23 +86,32 @@ def on_bus_message(bus, message):
 # PIPELINE CREATION
 # ─────────────────────────────────────────────────────────────────────────────
 
-# removesilence: threshold=-40 dB, remove=true drops silent buffers entirely,
-# squash=true adjusts timestamps so downstream sees a continuous stream.
+# ─────────────────────────────────────────────────────────────────────────────
+# PIPELINE
+# webrtcdsp (gst-plugins-bad) — Google WebRTC APM, runs in-place per 10 ms frame:
+#   echo-cancel=false       — no webrtcechoprobe paired; saves ~0.5 ms
+#   noise-suppression=true  — spectral NS for stationary noise (fans, HVAC, hum)
+#   noise-suppression-level=3 — VERY_HIGH: maximum NS; safe for children's voices
+#                               because speech is non-stationary and protected by
+#                               the WebRTC speech-activity detector inside APM
+#   high-pass-filter=true   — attenuates sub-80 Hz rumble before NS sees it
+#   gain-control=false      — AGC disabled; would re-amplify background during
+#                               silence and undermine the RMS gate below
+# ─────────────────────────────────────────────────────────────────────────────
 pipeline_description = (
     "pulsesrc ! audioconvert ! audioresample ! "
     "audio/x-raw,format=S16LE,channels=1,rate=16000 ! "
-    # Insert WebRTC DSP element for native noise suppression (low-latency)
-    # We enable noise suppression (moderate) and high-pass filter.
-    # "webrtcdsp noise-suppression=true noise-suppression-level=1 high-pass-filter=true gain-control=false ! "
-    # "webrtcechoprobe ! "
+    "webrtcdsp echo-cancel=false noise-suppression=true noise-suppression-level=2 "
+    "high-pass-filter=true gain-control=false ! "
     "appsink name=appsink emit-signals=True max-buffers=0 drop=False"
 )
 
-log.info("Creating GStreamer pipeline with PulseAudio source...")
+log.info("Creating GStreamer pipeline with webrtcdsp NS level 2...")
 try:
     pipeline = Gst.parse_launch(pipeline_description)
 except Exception as e:
-    log.error(f"Failed to create pipeline: {e}")
+    log.error("Failed to create pipeline: %s", e)
+    context.term()
     exit(1)
 
 log.info("Pipeline created successfully")

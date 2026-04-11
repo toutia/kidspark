@@ -22,7 +22,7 @@ asr_config = {
     "PROFANITY_FILTER": False,
     "SPEAKER_DIARIZATION": True,
     "DIARIZATION_MAX_SPEAKERS": 3,
-    "CONFIDENCE_THRESHOLD": -2,  # Only print final transcripts with confidence >= this threshold
+    "CONFIDENCE_THRESHOLD": -0.5,  # logit threshold for filtering ASR results (higher = more confident only)
 
     # ── Endpointing tuning (client-side, no model rebuild required) ───────────
     # Source: https://docs.nvidia.com/deeplearning/riva/user-guide/docs/reference/protos/protos.html

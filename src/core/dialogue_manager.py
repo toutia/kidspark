@@ -13,6 +13,7 @@ through the pipeline.
 from __future__ import annotations
 
 import logging
+import re
 from enum import Enum
 from typing import TYPE_CHECKING
 
@@ -20,6 +21,43 @@ if TYPE_CHECKING:
     from core.learner_profile import LearnerProfile
 
 logger = logging.getLogger(__name__)
+
+# ── Noise filtering ──────────────────────────────────────────────────────────
+# Strip punctuation before counting word length.
+_PUNCT_RE = re.compile(r'[^\w\s]', re.UNICODE)
+# Single-word utterances that are valid child responses (keep even if short).
+_VALID_SHORT = frozenset({
+    'oui', 'non', 'ok', 'merci', 'bonjour', 'bonsoir', 'pardon',
+    'bravo', 'super', 'aide', 'encore', 'quoi', 'comment', 'pourquoi',
+    'voilà', 'voila', 'salut',
+})
+# Known filler / breath / ambient sounds that ASR sometimes transcribes.
+# These are never valid child turns and should always be discarded.
+_FILLER_SOUNDS = frozenset({
+    'mm', 'hm', 'hmm', 'hmmm', 'hmmmm',
+    'euh', 'euhh', 'euhhh',
+    'ah', 'ahh', 'eh', 'ehh', 'oh', 'ohh',
+    'pff', 'pfff', 'pffff',
+    'ha', 'haha', 'hahaha',
+    'mh', 'mhm',
+})
+# Multi-word ghost phrases: common high-confidence false positives produced
+# when background room speech leaks into the mic at low amplitude.  These are
+# never treated as child turns regardless of Riva confidence.
+_GHOST_PHRASES = frozenset({
+    'au revoir',
+    'bonne nuit',
+    'bonne journée',
+    'à bientôt',
+    'a bientot',
+    's\'il vous plaît',
+    "s'il vous plaît",
+    'merci beaucoup',
+    'd\'accord',
+    "d'accord",
+    'très bien',
+    'tres bien',
+})
 
 # ── State machine ─────────────────────────────────────────────────────────────
 
@@ -95,6 +133,25 @@ class DialogueManager:
         """
         transcript = transcript.strip()
         if not transcript:
+            return False
+
+        # Noise filter 1: known multi-word ghost phrases from background speech.
+        clean_lower = _PUNCT_RE.sub('', transcript).lower().strip()
+        if clean_lower in _GHOST_PHRASES:
+            logger.debug("[Dialogue] Ghost phrase ignored: %r", transcript)
+            return False
+
+        # Noise filter 2: single-word fillers and very short unknown words.
+        clean_words = clean_lower.split()
+        if len(clean_words) == 1:
+            word = clean_words[0]
+            if word in _FILLER_SOUNDS:
+                logger.debug("[Dialogue] Filler sound ignored: %r", transcript)
+                return False
+            if word not in _VALID_SHORT and len(word) <= 5:
+                logger.debug("[Dialogue] Noise transcript ignored: %r", transcript)
+                return False
+        if not clean_words:
             return False
 
         # Single-turn processing: while one response is being generated,

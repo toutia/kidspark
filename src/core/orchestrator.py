@@ -28,6 +28,8 @@ _src_dir = str(Path(__file__).parent.parent)
 if _src_dir not in sys.path:
     sys.path.insert(0, _src_dir)
 
+import re
+
 import zmq
 import zmq.asyncio
 
@@ -42,8 +44,17 @@ from rendering.scene_router import SceneRouter
 logger = logging.getLogger(__name__)
 
 # ── ZeroMQ port constants ─────────────────────────────────────────────────────
-ASR_FINALS_PORT = 5556   # transcripts arrive here
-SCENE_OUT_PORT  = 5557   # scene commands leave here
+ASR_FINALS_PORT  = 5556  # transcripts arrive here
+SCENE_OUT_PORT   = 5557  # scene commands leave here
+
+# Estimated TTS speaking rate for Piper fr-FR (chars per second).
+# Used to sleep the right duration before accepting new input.
+# Piper siwis-medium at default length_scale ≈ 13 chars/s with pauses.
+_TTS_CHARS_PER_SEC = 13.0
+_TTS_MARGIN_S      = 0.6   # extra buffer after estimated playback
+
+# Matches one complete sentence ending in . ! or ?
+_SENT_RE = re.compile(r'[^.!?]+[.!?]+')
 
 
 class Orchestrator:
@@ -124,38 +135,63 @@ class Orchestrator:
         try:
             # 1. Build prompt
             prompt = self._content_gen.build_prompt(transcript)
-            print(f"[Orchestrator] Built prompt:\n{prompt}\n---")
 
-            # 2. Run LLM in a thread (llama.cpp is synchronous)
-            raw_response = await asyncio.get_running_loop().run_in_executor(
-                None,
-                lambda: self._generate(prompt),
-            )
-            print(f"[Orchestrator] Raw LLM response:\n{raw_response}\n---")
+            # 2. Stream LLM tokens via a thread-safe queue so TTS starts on
+            #    the very first complete sentence — no waiting for full response.
+            token_queue: asyncio.Queue[str | None] = asyncio.Queue()
+            loop = asyncio.get_running_loop()
 
-            # 3. Strip scene commands
-            clean_text, scene_commands = self._content_gen.extract_scene_commands(raw_response)
+            def _produce(p: str) -> None:
+                try:
+                    for token in self._llm.stream_generate(p, max_tokens=128, temperature=0.7):
+                        loop.call_soon_threadsafe(token_queue.put_nowait, token)
+                finally:
+                    loop.call_soon_threadsafe(token_queue.put_nowait, None)
 
-            # 4. Record response in dialogue history
-            self._dialogue.record_response(clean_text)
+            loop.run_in_executor(None, _produce, prompt)
 
-            # 5. Dispatch scene commands — use NOBLOCK so we never hang if no
-            #    rendering service is connected on SCENE_OUT_PORT.
+            # 3. Consume tokens — flush each complete sentence to TTS immediately
+            buf = ""
+            full_text = ""
+            while True:
+                token = await token_queue.get()
+                if token is None:
+                    break
+                buf += token
+                full_text += token
+                # Dispatch every complete sentence to TTS as it arrives
+                while True:
+                    m = _SENT_RE.match(buf)
+                    if not m:
+                        break
+                    sentence = m.group(0)
+                    buf = buf[m.end():].lstrip()
+                    clean_s, s_cmds = self._content_gen.extract_scene_commands(sentence)
+                    if clean_s.strip():
+                        self._tts.speak(clean_s.strip())
+                        logger.info("[TTS] ▶ %s", clean_s.strip())
+                    for cmd in s_cmds:
+                        self._dispatch_scene(cmd)
+
+            # Flush any trailing partial sentence
+            if buf.strip():
+                clean_s, s_cmds = self._content_gen.extract_scene_commands(buf)
+                if clean_s.strip():
+                    self._tts.speak(clean_s.strip())
+                    logger.info("[TTS] ▶ %s", clean_s.strip())
+                for cmd in s_cmds:
+                    self._dispatch_scene(cmd)
+
+            # 4. Record full response and dispatch scene commands
+            print(f"[Orchestrator] LLM response: {full_text!r}")
+            clean_full, scene_commands = self._content_gen.extract_scene_commands(full_text)
+            self._dialogue.record_response(clean_full)
             for cmd in scene_commands:
-                self._scene_router.route(cmd)
-                if self._scene_push:
-                    try:
-                        self._scene_push.send_json(cmd, flags=zmq.NOBLOCK)
-                        logger.info("[Orchestrator] Dispatched scene command: %s", cmd)
-                    except zmq.Again:
-                        logger.info("[Orchestrator] Scene push skipped (no peer): %s", cmd)
+                print(f"[Orchestrator] Scene command → {cmd}")
+                self._dispatch_scene(cmd)
 
-            # 6. TTS — speak() just enqueues chunks; runs on event loop directly
-            self._tts.speak(clean_text)
-            logger.info("[Orchestrator] Speaking: %.80s", clean_text)
 
         finally:
-            # Always return to IDLE so the next transcript is not ignored.
             self._dialogue.finish_speaking()
             logger.debug("[Orchestrator] Turn complete. State → %s", self._dialogue.state)
 
@@ -167,13 +203,14 @@ class Orchestrator:
         except Exception:
             logger.exception("[Orchestrator] Transcript task failed")
 
-    def _generate(self, prompt: str) -> str:
-        """Synchronous LLM call (runs inside a thread-pool executor)."""
-        return self._llm.generate(
-            prompt,
-            max_tokens=256, # 256 max for Mistral 7B
-            temperature=0.7,
-        )
+    def _dispatch_scene(self, cmd: dict) -> None:
+        """Route a scene command to the renderer (non-blocking)."""
+        self._scene_router.route(cmd)
+        if self._scene_push:
+            try:
+                self._scene_push.send_json(cmd, flags=zmq.NOBLOCK)
+            except zmq.Again:
+                logger.debug("[Orchestrator] Scene push skipped (no peer): %s", cmd)
 
     # ── Cleanup ───────────────────────────────────────────────────────────────
 

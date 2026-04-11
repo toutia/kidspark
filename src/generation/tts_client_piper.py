@@ -38,7 +38,7 @@ if __name__ == "__main__":
 
 logger = logging.getLogger(__name__)
 
-TTS_SERVICE_URL = "tcp://localhost:5558"
+TTS_SERVICE_URL  = "tcp://localhost:5558"
 
 
 class TTSClient:

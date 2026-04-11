@@ -109,7 +109,7 @@ class GStreamerPlayer:
             while True:
                 try:
                     data = sock.recv(flags=zmq.NOBLOCK)
-                    raw = data  # already bytes of float32
+                    raw = data
                     chunks += 1
                     logger.debug("[GST] chunk %d  %.3f s",
                                  chunks, len(raw) / (4 * RATE))
@@ -125,6 +125,9 @@ class GStreamerPlayer:
                 if ret != Gst.FlowReturn.OK:
                     logger.warning("[GST] push-buffer returned %s", ret)
                     break
+
+                if raw is not silence:
+                    pass  # audio chunk — duration already slept above
 
                 time.sleep(duration / 1e9)
 
