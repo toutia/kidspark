@@ -12,11 +12,9 @@
 set -euo pipefail
 
 # ── Configuration ─────────────────────────────────────────────────────────────
-# Unified speech image: Riva base + XTTSv2 Triton backend.
-# Build with: bash models/tts/setup_tts.sh
-RIVA_IMAGE="kidspark-speech:latest"
-CONTAINER_NAME="kidspark-speech"
-RIVA_DATA_DIR="${HOME}/kidspark_models/asr"
+RIVA_IMAGE="nvcr.io/nvidia/riva/riva-speech:2.19.0-l4t-aarch64"
+CONTAINER_NAME="riva-speech"
+RIVA_DATA_DIR="${HOME}/kidspark_models"
 RIVA_API_PORT=50051
 
 # ── Guard: model repository must be populated before starting ─────────────────
@@ -49,14 +47,6 @@ fi
 #   --ulimit memlock=-1 required by tritonserver for GPU memory locking
 #   --device /dev/bus/usb --device /dev/snd  tegra/Jetson USB + audio devices
 echo "[INFO] Starting Riva Speech container..."
-# The Riva 2.17.0-l4t base image ships cuDNN 8 internally, but the torch
-# wheels installed for TTS require cuDNN 9. On Jetson (JetPack 6.1), cuDNN 9
-# is installed on the host at /usr/lib/aarch64-linux-gnu/. We mount that
-# directory into the container under a separate path and prepend it to
-# LD_LIBRARY_PATH so PyTorch can find libcudnn.so.9 without overwriting the
-# container's cuDNN 8 (needed by TensorRT / Riva ASR models).
-
- 
 docker run -d \
     --init \
     --name "${CONTAINER_NAME}" \

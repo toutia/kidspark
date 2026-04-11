@@ -97,6 +97,12 @@ class DialogueManager:
         if not transcript:
             return False
 
+        # Single-turn processing: while one response is being generated,
+        # drop additional ASR finals to prevent PROCESSING->PROCESSING races.
+        if self._state == State.PROCESSING:
+            logger.debug("[Dialogue] Ignoring transcript while PROCESSING.")
+            return False
+        
         # Ignore new transcript while still speaking (debounce)
         if self._state == State.SPEAKING:
             logger.debug("[Dialogue] Ignoring transcript while SPEAKING.")
@@ -107,8 +113,17 @@ class DialogueManager:
             logger.debug("[Dialogue] Duplicate transcript — ignored.")
             return False
 
-        self._append({"role": "user", "content": transcript})
-        self.transition(State.PROCESSING)
+        # A final transcript implies we were listening. If we are still IDLE,
+        # normalize to LISTENING before entering PROCESSING.
+        try:
+            if self._state == State.IDLE:
+                self.transition(State.LISTENING)
+
+            self._append({"role": "user", "content": transcript})
+            self.transition(State.PROCESSING)
+        except ValueError:
+            logger.exception("[Dialogue] Dropping transcript due to invalid state transition.")
+            return False
         return True
 
     def record_response(self, response: str) -> None:
@@ -117,8 +132,14 @@ class DialogueManager:
         self.transition(State.SPEAKING)
 
     def finish_speaking(self) -> None:
-        """Signal that TTS playback has finished; return to IDLE."""
-        self.transition(State.IDLE)
+        """Signal that TTS playback has finished; return to IDLE. Robust to stuck state."""
+        try:
+            self.transition(State.IDLE)
+        except ValueError:
+            logger.warning("[Dialogue] Invalid transition to IDLE from %s. Forcing state.", self._state)
+            self._state = State.IDLE
+        # Optionally clear history if needed (uncomment if desired)
+        # self.history.clear()
 
     # ── Profile access ────────────────────────────────────────────────────────
 

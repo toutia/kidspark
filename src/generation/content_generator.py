@@ -79,22 +79,29 @@ class ContentGenerator:
         parts: list[str] = []
         first_user = True
 
-        # Reconstruct multi-turn structure
+        # Reconstruct multi-turn structure.
+        # NOTE: the current transcript is already appended to history by
+        # DialogueManager.process() before build_prompt() is called, so we
+        # iterate history only — no separate "current user turn" append.
         i = 0
         while i < len(history):
             role = history[i].get("role")
             content = history[i].get("content", "")
             if role == "user":
                 prefix = f"{system}\n\n" if first_user else ""
-                parts.append(f"<s>[INST] {prefix}{content} [/INST]")
+                # Only add <s> for the very first user turn
+                if first_user:
+                    parts.append(f"<s>[INST] {prefix}{content} [/INST]")
+                else:
+                    parts.append(f"[INST] {content} [/INST]")
                 first_user = False
             elif role == "assistant":
                 parts.append(f" {content}</s>")
             i += 1
 
-        # Current user turn
-        sys_prefix = f"{system}\n\n" if first_user else ""
-        parts.append(f"<s>[INST] {sys_prefix}{transcript} [/INST]")
+        # Fallback: if history was somehow empty (edge case), add transcript now.
+        if first_user:
+            parts.append(f"<s>[INST] {system}\n\n{transcript} [/INST]")
 
         return "".join(parts)
 

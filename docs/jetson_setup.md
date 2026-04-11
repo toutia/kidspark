@@ -30,7 +30,7 @@ CHROMIUM_BIN=$(find ~/.cache/ms-playwright -name "chrome" -type f | head -1)
 cat > ~/.local/share/applications/playwright-chromium.desktop << EOF
 [Desktop Entry]
 Name=Chromium (Playwright)
-Exec=$CHROMIUM_BIN %U
+Exec=$CHROMIUM_BIN %U  --enable-gpu
 Type=Application
 MimeType=x-scheme-handler/http;x-scheme-handler/https;
 EOF
@@ -59,25 +59,22 @@ The default Jetson image may ship with a broken or missing Bluetooth driver. The
 
 ```bash
 # 1. Add the Ubuntu Jammy repo (provides newer bluez and firmware)
-sudo add-apt-repository "deb http://ports.ubuntu.com/ubuntu-ports jammy main universe"
+sudo add-apt-repository "deb http://ports.ubuntu.com/ubuntu-ports jammy-updates main"
 sudo apt update
 
-# 2. Reinstall the Bluetooth stack and firmware from Jammy
-sudo apt install --reinstall bluez bluetooth rfkill
-sudo apt install linux-firmware          # contains BCM* firmware files
+apt-cache policy pulseaudio-module-bluetooth
 
-# 3. Reload the module
-sudo modprobe btusb
+#Expected candidate version should match PulseAudio (example):
+
+#1:15.99.1+dfsg1-1ubuntu2.2
+
+# 2. Reinstall the Bluetooth stack and firmware from Jammy
+sudo apt install pulseaudio-module-bluetooth
+
+pulseaudio -k
 sudo systemctl restart bluetooth
 
-# 4. Verify
-bluetoothctl show
-rfkill list
-```
 
-If the device still appears hard-blocked:
-```bash
-sudo rfkill unblock bluetooth
 ```
 
 ---

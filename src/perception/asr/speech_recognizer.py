@@ -73,7 +73,7 @@ def main():
     last_interim = None
 
     auth = riva.client.Auth(
-        args.ssl_cert, args.use_ssl, riva_config["RIVA_SPEECH_API_URL"], args.metadata
+        args.ssl_client_cert, args.use_ssl, riva_config["RIVA_SPEECH_API_URL"], args.metadata
     )
     asr_service = riva.client.ASRService(auth)
 

@@ -5,17 +5,28 @@ ZeroMQ port assignments
 5555 — GStreamer → speech_recognizer (audio chunks, managed by perception layer)
 5556 — speech_recognizer → orchestrator (FINAL transcript strings)
 5557 — orchestrator → rendering layer (scene commands, future use)
+5558 — callers → TTS service (text input, standalone process)
+5559 — TTS service → GStreamerPlayer (audio output, standalone process)
 
 Usage
 -----
-    python -m src.core.orchestrator --child-id alice --model models/llm/mistral.gguf
+    python src/core/orchestrator.py --child-id alice --model models/llm/mistral.gguf
+    # or
+    cd src && python -m core.orchestrator --child-id alice --model ../models/llm/mistral.gguf
 """
 from __future__ import annotations
 
 import asyncio
 import logging
-import threading
+import sys
 from pathlib import Path
+
+# Ensure src/ is on sys.path so package imports resolve regardless of how this
+# module is invoked (python -m src.core.orchestrator, python -m core.orchestrator,
+# or direct import from tests).
+_src_dir = str(Path(__file__).parent.parent)
+if _src_dir not in sys.path:
+    sys.path.insert(0, _src_dir)
 
 import zmq
 import zmq.asyncio
@@ -25,7 +36,7 @@ from core.learner_profile import LearnerProfile
 from core.curriculum_engine import CurriculumEngine
 from generation.llm_client import LLMClient
 from generation.content_generator import ContentGenerator
-from generation.tts_client import TTSClient
+from generation.tts_client_piper import TTSClient
 from rendering.scene_router import SceneRouter
 
 logger = logging.getLogger(__name__)
@@ -69,6 +80,7 @@ class Orchestrator:
         self._zmq_ctx: zmq.asyncio.Context | None = None
         self._asr_pull: zmq.asyncio.Socket | None = None
         self._scene_push: zmq.asyncio.Socket | None = None
+        self._tasks: set[asyncio.Task] = set()
 
     # ── Public API ────────────────────────────────────────────────────────────
 
@@ -89,9 +101,12 @@ class Orchestrator:
         try:
             while True:
                 transcript: str = await self._asr_pull.recv_string()
+                print(f"[Orchestrator] Received transcript: {transcript!r}")
                 # Each transcript is handled as an independent async task so
                 # we can immediately start listening for the next one.
-                asyncio.create_task(self._handle(transcript))
+                task = asyncio.create_task(self._handle(transcript))
+                self._tasks.add(task)
+                task.add_done_callback(self._on_task_done)
         except asyncio.CancelledError:
             logger.info("[Orchestrator] Shutting down.")
         finally:
@@ -102,44 +117,61 @@ class Orchestrator:
     async def _handle(self, transcript: str) -> None:
         """Full pipeline for one user utterance."""
         should_respond = self._dialogue.process(transcript)
+        print(f"[Orchestrator] should_respond={should_respond}, state={self._dialogue.state}")
         if not should_respond:
             return
 
-        # 1. Build prompt
-        prompt = self._content_gen.build_prompt(transcript)
+        try:
+            # 1. Build prompt
+            prompt = self._content_gen.build_prompt(transcript)
+            print(f"[Orchestrator] Built prompt:\n{prompt}\n---")
 
-        # 2. Run LLM in a thread (llama.cpp is synchronous)
-        raw_response = await asyncio.get_running_loop().run_in_executor(
-            None,
-            lambda: self._generate(prompt),
-        )
+            # 2. Run LLM in a thread (llama.cpp is synchronous)
+            raw_response = await asyncio.get_running_loop().run_in_executor(
+                None,
+                lambda: self._generate(prompt),
+            )
+            print(f"[Orchestrator] Raw LLM response:\n{raw_response}\n---")
 
-        # 3. Strip scene commands
-        clean_text, scene_commands = self._content_gen.extract_scene_commands(raw_response)
+            # 3. Strip scene commands
+            clean_text, scene_commands = self._content_gen.extract_scene_commands(raw_response)
 
-        # 4. Record response in dialogue history
-        self._dialogue.record_response(clean_text)
+            # 4. Record response in dialogue history
+            self._dialogue.record_response(clean_text)
 
-        # 5. Dispatch scene commands
-        for cmd in scene_commands:
-            self._scene_router.route(cmd)
-            if self._scene_push:
-                await self._scene_push.send_json(cmd)
+            # 5. Dispatch scene commands — use NOBLOCK so we never hang if no
+            #    rendering service is connected on SCENE_OUT_PORT.
+            for cmd in scene_commands:
+                self._scene_router.route(cmd)
+                if self._scene_push:
+                    try:
+                        self._scene_push.send_json(cmd, flags=zmq.NOBLOCK)
+                        logger.info("[Orchestrator] Dispatched scene command: %s", cmd)
+                    except zmq.Again:
+                        logger.info("[Orchestrator] Scene push skipped (no peer): %s", cmd)
 
-        # 6. TTS (blocking — run in thread to not block the event loop)
-        await asyncio.get_running_loop().run_in_executor(
-            None, self._tts.speak, clean_text
-        )
+            # 6. TTS — speak() just enqueues chunks; runs on event loop directly
+            self._tts.speak(clean_text)
+            logger.info("[Orchestrator] Speaking: %.80s", clean_text)
 
-        # 7. Back to IDLE
-        self._dialogue.finish_speaking()
-        logger.debug("[Orchestrator] Turn complete. State → %s", self._dialogue.state)
+        finally:
+            # Always return to IDLE so the next transcript is not ignored.
+            self._dialogue.finish_speaking()
+            logger.debug("[Orchestrator] Turn complete. State → %s", self._dialogue.state)
+
+    def _on_task_done(self, task: asyncio.Task) -> None:
+        """Drain task exceptions so asyncio does not emit unhandled warnings."""
+        self._tasks.discard(task)
+        try:
+            task.result()
+        except Exception:
+            logger.exception("[Orchestrator] Transcript task failed")
 
     def _generate(self, prompt: str) -> str:
         """Synchronous LLM call (runs inside a thread-pool executor)."""
         return self._llm.generate(
             prompt,
-            max_tokens=256,
+            max_tokens=256, # 256 max for Mistral 7B
             temperature=0.7,
         )
 
